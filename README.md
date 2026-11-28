@@ -1,5 +1,23 @@
 # ipa-signer
 
+Two ways to get Manic EMU (and other apps) on your iPhone:
+
+- **SideStore (free Apple ID):** set up once with your Windows PC, then add this source
+  in SideStore and new Manic EMU builds show up as updates. See [SideStore source](#sidestore-source).
+- **No computer at all (paid developer account):** the rest of this page.
+
+## SideStore source
+Source link (in SideStore: **Sources › +**, then paste it):
+
+`https://raw.githubusercontent.com/duhdawgg/ipa-signer/apps/altstore.json`
+
+Needs only the `MANIC_TOKEN` secret (see step 4 below, last row). Every hour, the
+"Manic EMU SideStore source" workflow copies new `build-N` releases from the private Manic
+repo into this repo's `manic-builds` release and adds them to the source. To add a build
+right away, go to **Actions › Manic EMU SideStore source › Run workflow**.
+
+---
+
 Install apps on your iPhone with no computer.
 
 GitHub signs the IPA with your Apple Developer account and puts it on your own install

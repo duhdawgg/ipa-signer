@@ -14,6 +14,10 @@ page on GitHub Pages, so apps install on the iPhone with no computer. Owner is o
   `apps` (Pages site: index.html, apps.json, manifests/, icons/, sources.json).
   Signed IPAs: release `signed-apps`, asset `<bundle id>-<run>.ipa`.
 - Bundle ID = `<original>.<TEAMID>`; each extension gets its own bundle ID + profile.
+- `.github/workflows/manic-source.yml` (hourly + manual, needs only `MANIC_TOKEN`): copies new
+  Manic `build-N` IPAs to release `manic-builds` (keeps 5) and writes the SideStore/AltStore source
+  `altstore.json` on the `apps` branch (`scripts/manic_source.py`, template `sources/manic.json`).
+  It sets CFBundleVersion = N in the (unsigned) IPA so SideStore sees each build as newer.
 - Repo must stay public (iOS downloads the manifest and IPA without auth).
 
 Working style: verify everything you can, short plain answers (owner reads on a phone).

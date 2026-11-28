@@ -1,0 +1,28 @@
+{
+  "name": "Manic EMU QoL",
+  "identifier": "com.duhdawgg.manicemu-qol.source",
+  "sourceURL": "https://raw.githubusercontent.com/duhdawgg/ipa-signer/apps/altstore.json",
+  "subtitle": "Stripped-down Manic EMU for 3DS, DS and Game Boy",
+  "description": "A modified Manic EMU with only Azahar (3DS), melonDS DS (DS) and mGBA (GBA, GBC, GB). New builds appear here automatically.",
+  "iconURL": "https://raw.githubusercontent.com/duhdawgg/ipa-signer/main/sources/manic-icon.png",
+  "website": "https://github.com/duhdawgg/ipa-signer",
+  "tintColor": "#7C3AED",
+  "apps": [
+    {
+      "name": "Manic EMU QoL",
+      "bundleIdentifier": "com.aoshuang.manicemu",
+      "developerName": "duhdawgg (based on Manic EMU)",
+      "subtitle": "3DS, DS and Game Boy emulator",
+      "localizedDescription": "Manic EMU trimmed to 3DS (Azahar), DS (melonDS DS) and GBA/GBC/GB (mGBA). 3DS resolution (1x-4x) is now saved per game and applied at launch.",
+      "iconURL": "https://raw.githubusercontent.com/duhdawgg/ipa-signer/main/sources/manic-icon.png",
+      "tintColor": "#7C3AED",
+      "category": "games",
+      "versions": [],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}

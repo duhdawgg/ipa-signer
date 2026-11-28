@@ -1,0 +1,120 @@
+name: Manic EMU SideStore source
+
+# Copies each new Manic EMU build (release build-N in the private Manic repo) into this
+# public repo and lists it in a SideStore/AltStore source:
+#   https://raw.githubusercontent.com/duhdawgg/ipa-signer/apps/altstore.json
+# Runs every hour and by hand. Needs only the MANIC_TOKEN secret (no developer account).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: manic-source
+  cancel-in-progress: false
+
+env:
+  MANIC_REPO: ${{ vars.MANIC_REPO || 'duhdawgg/manic-emu-QoL-changes' }}
+  SITE_BRANCH: apps
+  RELEASE_TAG: manic-builds
+  KEEP: 5
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Find the newest build
+        id: find
+        env:
+          MANIC_TOKEN: ${{ secrets.MANIC_TOKEN }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MANIC_TOKEN" ]; then
+            if [ "$EVENT" = "schedule" ]; then echo "MANIC_TOKEN not set yet; nothing to do."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+            echo "::error::Add the MANIC_TOKEN secret first (see README.md)."; exit 1
+          fi
+          TAG=$(GH_TOKEN="$MANIC_TOKEN" gh release list -R "$MANIC_REPO" --limit 100 --json tagName,createdAt \
+                --jq '[.[] | select(.tagName | test("^build-[0-9]+$"))] | sort_by(.createdAt) | last | .tagName // ""') \
+            || { echo "::error::Couldn't read releases from $MANIC_REPO. Check that MANIC_TOKEN can read it."; exit 1; }
+          [ -n "$TAG" ] || { echo "::error::No build-N release in $MANIC_REPO."; exit 1; }
+          N="${TAG#build-}"
+          HAVE=$(curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${SITE_BRANCH}/altstore.json" 2>/dev/null \
+                 | jq -r '.apps[0].versions[].buildVersion' 2>/dev/null || true)
+          if [ "$EVENT" = "schedule" ] && grep -qx "$N" <<< "$HAVE"; then
+            echo "$TAG is already in the source."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "Adding $TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "n=$N" >> "$GITHUB_OUTPUT"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.find.outputs.go == 'true'
+
+      - name: Download it
+        if: steps.find.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.MANIC_TOKEN }}
+          TAG: ${{ steps.find.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p in
+          gh release download "$TAG" -R "$MANIC_REPO" --pattern '*.ipa' --dir in
+          [ "$(ls in/*.ipa | wc -l)" = 1 ] || { echo "::error::$TAG should have exactly one .ipa"; exit 1; }
+          mv in/*.ipa in/app.ipa
+          # Use the Manic release notes as the update notes.
+          gh release view "$TAG" -R "$MANIC_REPO" --json body --jq .body > in/notes.txt || true
+          ls -lh in/app.ipa
+
+      - name: Publish the IPA and update the source
+        if: steps.find.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ steps.find.outputs.n }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          FILE="ManicEmu-QoL-build-${N}.ipa"
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${FILE}"
+
+          rm -rf /tmp/site && mkdir /tmp/site
+          git -C /tmp/site init -q
+          git -C /tmp/site remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git -C /tmp/site fetch -q --depth 1 origin "$SITE_BRANCH"; then
+            git -C /tmp/site checkout -q FETCH_HEAD -B "$SITE_BRANCH"
+          else
+            git -C /tmp/site checkout -q --orphan "$SITE_BRANCH"
+          fi
+
+          NOTES="Build ${N}."
+          if [ -s in/notes.txt ]; then NOTES="Build ${N}. $(tr '\n' ' ' < in/notes.txt | cut -c1-500)"; fi
+          python3 scripts/manic_source.py in/app.ipa "$FILE" "$N" sources/manic.json \
+            /tmp/site/altstore.json "$URL" "$NOTES"
+
+          if ! gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --prerelease --title "Manic EMU builds" \
+              --notes "Unsigned Manic EMU QoL builds for SideStore. Add this source in SideStore: https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${SITE_BRANCH}/altstore.json" \
+              --target "$DEFAULT_BRANCH"
+          fi
+          gh release upload "$RELEASE_TAG" "$FILE" --clobber
+
+          # Delete IPAs the source no longer lists.
+          KEEP_FILES=$(jq -r '.apps[0].versions[].downloadURL | split("/") | last' /tmp/site/altstore.json)
+          for old in $(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'); do
+            grep -qxF "$old" <<< "$KEEP_FILES" || gh release delete-asset "$RELEASE_TAG" "$old" -y
+          done
+
+          cd /tmp/site
+          touch .nojekyll
+          git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Manic EMU source: build ${N}"
+          for i in 1 2 3; do git push -q origin "HEAD:$SITE_BRANCH" && break; git pull -q --rebase origin "$SITE_BRANCH"; done
+          {
+            echo "## Added Manic EMU build ${N}"
+            echo "SideStore source: https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${SITE_BRANCH}/altstore.json"
+          } >> "$GITHUB_STEP_SUMMARY"
