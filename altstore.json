@@ -1,0 +1,46 @@
+{
+  "name": "Manic EMU QoL",
+  "identifier": "com.duhdawgg.manicemu-qol.source",
+  "sourceURL": "https://raw.githubusercontent.com/duhdawgg/ipa-signer/apps/altstore.json",
+  "subtitle": "Stripped-down Manic EMU for 3DS, DS and Game Boy",
+  "description": "A modified Manic EMU with only Azahar (3DS), melonDS DS (DS) and mGBA (GBA, GBC, GB). New builds appear here automatically.",
+  "iconURL": "https://raw.githubusercontent.com/duhdawgg/ipa-signer/main/sources/manic-icon.png",
+  "website": "https://github.com/duhdawgg/ipa-signer",
+  "tintColor": "#7C3AED",
+  "apps": [
+    {
+      "name": "Manic EMU QoL",
+      "bundleIdentifier": "com.aoshuang.manicemu",
+      "developerName": "duhdawgg (based on Manic EMU)",
+      "subtitle": "3DS, DS and Game Boy emulator",
+      "localizedDescription": "Manic EMU trimmed to 3DS (Azahar), DS (melonDS DS) and GBA/GBC/GB (mGBA). 3DS resolution (1x-4x) is now saved per game and applied at launch.",
+      "iconURL": "https://raw.githubusercontent.com/duhdawgg/ipa-signer/main/sources/manic-icon.png",
+      "tintColor": "#7C3AED",
+      "category": "games",
+      "versions": [
+        {
+          "version": "2.0.2",
+          "buildVersion": "26",
+          "date": "2026-11-28",
+          "localizedDescription": "Build 26. Unsigned IPA from 47dbbc6. Sideload with SideStore, AltStore or Sideloadly. ",
+          "downloadURL": "https://github.com/duhdawgg/ipa-signer/releases/download/manic-builds/ManicEmu-QoL-build-26.ipa",
+          "size": 108555205,
+          "sha256": "70afcd6c493cc9f1498e075e26c24d4ffa63f3d9494583b3f7deedeacfbc3860",
+          "minOSVersion": "15.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSBluetoothAlwaysUsageDescription": "Manic EMU requires the use of Bluetooth functionality to enable communication features for certain games.",
+          "NSCameraUsageDescription": "Camera access required to capture photos for custom game covers in Manic EMU",
+          "NSLocalNetworkUsageDescription": "Manic EMU needs access to your local network to find and connect with other devices for online gaming.",
+          "NSMicrophoneUsageDescription": "Microphone access required for full Nintendo DS game functionality in Manic EMU",
+          "NSPhotoLibraryAddUsageDescription": "Manic EMU requires photo library access to save game screenshots and create custom game covers",
+          "NSPhotoLibraryUsageDescription": "Manic EMU requires photo library access to save screenshots and select images for game covers"
+        }
+      }
+    }
+  ],
+  "news": []
+}
