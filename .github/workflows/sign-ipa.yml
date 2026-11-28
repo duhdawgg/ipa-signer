@@ -1,0 +1,274 @@
+name: Sign IPA
+
+# Signs an IPA with your paid Apple Developer account and puts it on your install page
+# (GitHub Pages). Open the page in Safari on your iPhone and tap Install. No computer needed.
+# Setup steps: README.md.
+#
+# Run it from the Actions tab (Sign IPA > Run workflow). Leave the link empty to sign the
+# newest Manic EMU build. Every hour it also checks for a new Manic EMU build and signs it.
+on:
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: "IPA link (https). Empty = newest Manic EMU build"
+        required: false
+        default: ""
+      bundle_id:
+        description: "New bundle ID (optional, default: original ID + your team ID)"
+        required: false
+        default: ""
+      kind:
+        description: "Signing type"
+        type: choice
+        options: [development, adhoc]
+        default: development
+  schedule:
+    - cron: "17 * * * *"
+
+permissions:
+  contents: write
+  pages: read
+
+# Two runs at once could each make a certificate; run one at a time.
+concurrency:
+  group: sign-ipa
+  cancel-in-progress: false
+
+env:
+  ZSIGN_COMMIT: 9299685bab7ef99827e06e5dfda93af747386590  # zsign v1.1.3
+  STATE_BRANCH: signing-state
+  SITE_BRANCH: apps
+  RELEASE_TAG: signed-apps
+  # Where Manic EMU builds come from (releases named build-N). Override with a repository
+  # variable called MANIC_REPO if needed.
+  MANIC_REPO: ${{ vars.MANIC_REPO || 'duhdawgg/manic-emu-QoL-changes' }}
+
+jobs:
+  sign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check secrets and find the IPA
+        id: check
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          DEVICE_UDID: ${{ secrets.DEVICE_UDID }}
+          MANIC_TOKEN: ${{ secrets.MANIC_TOKEN }}
+          IPA_URL: ${{ inputs.ipa_url }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY DEVICE_UDID; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ "$EVENT" = "schedule" ]; then
+            # Hourly check: stay quiet unless everything is set up and there's a new build.
+            if [ -n "$missing" ] || [ -z "$MANIC_TOKEN" ]; then
+              echo "Not set up yet; nothing to do."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          elif [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing. See README.md."; exit 1
+          fi
+
+          if [ -n "${IPA_URL:-}" ]; then
+            case "$IPA_URL" in https://*) ;; *) echo "::error::The IPA link must start with https://"; exit 1;; esac
+            echo "source=url" >> "$GITHUB_OUTPUT"
+          else
+            if [ -z "$MANIC_TOKEN" ]; then
+              echo "::error::Paste an IPA link, or add the MANIC_TOKEN secret to sign Manic EMU builds. See README.md."; exit 1
+            fi
+            TAG=$(GH_TOKEN="$MANIC_TOKEN" gh release list -R "$MANIC_REPO" --limit 100 --json tagName,createdAt \
+                  --jq '[.[] | select(.tagName | startswith("build-"))] | sort_by(.createdAt) | last | .tagName // ""') \
+              || { echo "::error::Couldn't read releases from $MANIC_REPO. Check that MANIC_TOKEN can read it."; exit 1; }
+            [ -n "$TAG" ] || { echo "::error::No build-* release in $MANIC_REPO."; exit 1; }
+            echo "Newest Manic EMU build: $TAG"
+            if [ "$EVENT" = "schedule" ]; then
+              LAST=$(curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${SITE_BRANCH}/sources.json" 2>/dev/null \
+                     | jq -r --arg r "$MANIC_REPO" '.[$r] // ""' 2>/dev/null || true)
+              if [ "$LAST" = "$TAG" ]; then
+                echo "$TAG is already signed."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+              fi
+            fi
+            echo "source=manic" >> "$GITHUB_OUTPUT"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.go == 'true'
+
+      - name: Download the IPA
+        if: steps.check.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.MANIC_TOKEN }}
+          IPA_URL: ${{ inputs.ipa_url }}
+          TAG: ${{ steps.check.outputs.tag }}
+          SOURCE: ${{ steps.check.outputs.source }}
+        run: |
+          set -euo pipefail
+          mkdir -p in
+          if [ "$SOURCE" = "url" ]; then
+            curl -fL --retry 3 --max-filesize 4000000000 -o in/app.ipa -- "$IPA_URL"
+          else
+            gh release download "$TAG" -R "$MANIC_REPO" --pattern '*.ipa' --dir in
+            mv in/*.ipa in/app.ipa
+          fi
+          ls -lh in/app.ipa
+          unzip -l in/app.ipa | grep -qE ' Payload/[^/]+\.app/Info\.plist$' \
+            || { echo "::error::That file isn't an IPA (no Payload/*.app/Info.plist inside)."; exit 1; }
+
+      - name: Set up tools
+        if: steps.check.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libssl-dev zlib1g-dev pkg-config > /dev/null
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q pyjwt==2.10.1 cryptography==44.0.0
+
+      - name: Cache zsign
+        if: steps.check.outputs.go == 'true'
+        id: zsign-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/zsign-bin
+          key: zsign-${{ env.ZSIGN_COMMIT }}-ubuntu-24.04
+
+      - name: Build zsign
+        if: steps.check.outputs.go == 'true' && steps.zsign-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          git init -q /tmp/zsign && cd /tmp/zsign
+          git fetch -q --depth 1 https://github.com/zhlynn/zsign "$ZSIGN_COMMIT"
+          git checkout -q FETCH_HEAD
+          make -C build/linux -j"$(nproc)" VERSION=1.1.3 > /dev/null
+          mkdir -p /tmp/zsign-bin && cp bin/zsign /tmp/zsign-bin/
+
+      - name: Get certificate and profiles from Apple
+        if: steps.check.outputs.go == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          DEVICE_UDID: ${{ secrets.DEVICE_UDID }}
+          NEW_BUNDLE_ID: ${{ inputs.bundle_id }}
+          PROFILE_KIND: ${{ inputs.kind || 'development' }}
+        run: |
+          set -euo pipefail
+          # The certificate's private key is kept (encrypted) on its own branch between runs.
+          mkdir -p /tmp/state
+          if git fetch -q --depth 1 origin "$STATE_BRANCH" 2>/dev/null; then
+            git show FETCH_HEAD:state.bin > /tmp/state/state.bin 2>/dev/null || rm -f /tmp/state/state.bin
+          fi
+          cp /tmp/state/state.bin /tmp/state/before.bin 2>/dev/null || true
+          /tmp/venv/bin/python scripts/prepare.py in/app.ipa /tmp/state/state.bin /tmp/sign
+
+      - name: Save certificate
+        if: always() && steps.check.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [ -f /tmp/state/state.bin ] || exit 0
+          if cmp -s /tmp/state/state.bin /tmp/state/before.bin 2>/dev/null; then exit 0; fi
+          rm -rf /tmp/state-repo && mkdir /tmp/state-repo && cd /tmp/state-repo
+          git init -q
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "$STATE_BRANCH" && git checkout -q FETCH_HEAD -B "$STATE_BRANCH" \
+            || git checkout -q --orphan "$STATE_BRANCH"
+          cp /tmp/state/state.bin state.bin
+          printf 'Encrypted signing certificate for the Sign IPA workflow. Only readable with the repo secrets.\n' > README.md
+          git add state.bin README.md
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Update signing certificate" || exit 0
+          git push -q origin "HEAD:$STATE_BRANCH"
+
+      - name: Sign
+        if: steps.check.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          BID=$(jq -r .bundle_id /tmp/sign/info.json)
+          args=()
+          for p in /tmp/sign/profiles/*.mobileprovision; do args+=(-m "$p"); done
+          # -W drops a bundled Apple Watch app (it would need its own profiles).
+          /tmp/zsign-bin/zsign -k /tmp/sign/key.pem -c /tmp/sign/cert.pem "${args[@]}" \
+            -b "$BID" -W -x /tmp/sign/meta -z 9 -o out.ipa in/app.ipa
+          rm -f /tmp/sign/key.pem
+          ls -lh out.ipa
+          # Check the result: right bundle IDs, a profile in each bundle, and code signatures.
+          mkdir -p /tmp/check && unzip -q out.ipa -d /tmp/check
+          APP=$(ls -d /tmp/check/Payload/*.app)
+          /tmp/venv/bin/python - "$APP" "$BID" <<'PY'
+          import glob, os, plistlib, sys
+          app, bid = sys.argv[1:]
+          bundles = [app] + glob.glob(os.path.join(app, "PlugIns", "*.appex")) + glob.glob(os.path.join(app, "Extensions", "*.appex"))
+          for b in bundles:
+              info = plistlib.load(open(os.path.join(b, "Info.plist"), "rb"))
+              ident = info["CFBundleIdentifier"]
+              assert ident == bid or ident.startswith(bid + "."), f"{b}: bundle ID {ident} wasn't changed"
+              assert os.path.getsize(os.path.join(b, "embedded.mobileprovision")) > 0, f"{b}: no profile"
+              assert os.path.isfile(os.path.join(b, "_CodeSignature", "CodeResources")), f"{b}: not signed"
+              print("OK:", ident)
+          PY
+
+      - name: Publish to the install page
+        if: steps.check.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.tag }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          BID=$(jq -r .bundle_id /tmp/sign/info.json)
+          FILE="${BID}-${GITHUB_RUN_NUMBER}.ipa"
+          mv out.ipa "$FILE"
+
+          if ! gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --prerelease --title "Signed apps" \
+              --notes "Signed IPAs for the install page. Install them from the page in Safari, not from here." \
+              --target "$DEFAULT_BRANCH"
+          fi
+          # Remove older copies of this app (named <bundle id>-<run>.ipa), then upload the new one.
+          for old in $(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'); do
+            n="${old#"$BID"-}"; n="${n%.ipa}"
+            if [ "$old" = "$BID-$n.ipa" ] && [[ "$n" =~ ^[0-9]+$ ]]; then
+              gh release delete-asset "$RELEASE_TAG" "$old" -y
+            fi
+          done
+          gh release upload "$RELEASE_TAG" "$FILE"
+          IPA_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${FILE}"
+
+          SITE_URL=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url 2>/dev/null || true)
+          if [ -z "$SITE_URL" ]; then
+            OWNER="${GITHUB_REPOSITORY%%/*}"
+            SITE_URL="https://${OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/"
+            echo "::warning::GitHub Pages isn't turned on yet. Settings > Pages > Source: Deploy from a branch > Branch: ${SITE_BRANCH} / (root) > Save."
+          fi
+
+          ICON=$(ls /tmp/sign/meta/*.png 2>/dev/null | head -1 || true)
+          rm -rf /tmp/site && mkdir /tmp/site && cd /tmp/site
+          git init -q
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "$SITE_BRANCH" && git checkout -q FETCH_HEAD -B "$SITE_BRANCH" \
+            || git checkout -q --orphan "$SITE_BRANCH"
+          /tmp/venv/bin/python "$GITHUB_WORKSPACE/scripts/publish.py" /tmp/sign/info.json \
+            "$IPA_URL" "$SITE_URL" /tmp/site ${ICON:+"$ICON"}
+          # Remember which Manic EMU build was signed, so the hourly check doesn't redo it.
+          if [ -n "${TAG:-}" ]; then
+            [ -f sources.json ] || echo '{}' > sources.json
+            jq --arg r "$MANIC_REPO" --arg t "$TAG" '.[$r] = $t' sources.json > s.tmp && mv s.tmp sources.json
+          fi
+          git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Signed $BID (run ${GITHUB_RUN_NUMBER})"
+          for i in 1 2 3; do git push -q origin "HEAD:$SITE_BRANCH" && break; git pull -q --rebase origin "$SITE_BRANCH"; done
+
+          {
+            echo "## Signed: $(jq -r .name /tmp/sign/info.json)"
+            echo "Open this page in **Safari** on your iPhone and tap **Install**: $SITE_URL"
+            echo
+            echo "Bundle ID: \`$BID\` · Signing: $(jq -r .kind /tmp/sign/info.json)"
+            CAPS=$(jq -r '.capabilities_to_enable_by_hand | join(", ")' /tmp/sign/info.json)
+            [ -z "$CAPS" ] || echo "Turn on by hand at developer.apple.com > Identifiers > $BID: $CAPS (then sign again)."
+          } >> "$GITHUB_STEP_SUMMARY"
