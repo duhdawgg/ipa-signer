@@ -20,6 +20,16 @@
       "versions": [
         {
           "version": "2.0.2",
+          "buildVersion": "40",
+          "date": "2026-11-30",
+          "localizedDescription": "Build 40. Unsigned IPA from dd174b3. Sideload with SideStore, AltStore or Sideloadly. ",
+          "downloadURL": "https://github.com/duhdawgg/ipa-signer/releases/download/manic-builds/ManicEmu-QoL-build-40.ipa",
+          "size": 108560621,
+          "sha256": "d93bda64f8960e8bbc03aacdc91ae37ed455b44178bdc1f7781906bc8ef441f6",
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.0.2",
           "buildVersion": "26",
           "date": "2026-11-28",
           "localizedDescription": "Build 26. Unsigned IPA from 47dbbc6. Sideload with SideStore, AltStore or Sideloadly. ",
