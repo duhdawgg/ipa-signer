@@ -3,9 +3,13 @@
 
 Usage: manic_source.py <in.ipa> <out.ipa> <build number> <template.json> <source.json> <download URL> [notes]
 
-- Copies the IPA, setting CFBundleVersion to the build number. All builds have the same
-  version string, so without this SideStore can't tell a new build is newer. The IPA is
-  unsigned, so changing Info.plist breaks nothing; SideStore signs it when installing.
+- Copies the IPA with a version that grows with every build: build N becomes version
+  MAJOR.MINOR.N (2.0.2 -> 2.0.40 for build 40) and CFBundleVersion N, in the app and in
+  each app extension. Every Manic build says 2.0.2, and SideStore only offers an update
+  when the version (major.minor.patch) goes up; it also checks that the IPA's version and
+  build match the source. The IPA is unsigned, so editing Info.plist breaks nothing;
+  SideStore signs it when installing. (Manic itself only uses the version to decide when
+  to refresh its bundled files and which one-time migrations to run.)
 - Adds the build to <source.json> (created from the template if missing), newest first,
   keeping the last 5. App permissions are read from the IPA so they always match it.
 """
@@ -31,19 +35,41 @@ def main():
         sys.exit(f"Build number must be digits, got {build!r}")
 
     with zipfile.ZipFile(ipa_in) as zin:
-        plists = [n for n in zin.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", n)]
+        names = zin.namelist()
+        plists = [n for n in names if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", n)]
         if len(plists) != 1:
             sys.exit(f"Expected one Payload/*.app/Info.plist, found {plists}")
         info_name = plists[0]
-        raw = zin.read(info_name)
-        info = plistlib.loads(raw)
-        fmt = plistlib.FMT_BINARY if raw.startswith(b"bplist") else plistlib.FMT_XML
-        info["CFBundleVersion"] = build
+        info = plistlib.loads(zin.read(info_name))
+        original_version = str(info.get("CFBundleShortVersionString", "1.0"))
+        parts = re.findall(r"\d+", original_version)
+        if len(parts) < 2:
+            sys.exit(f"Can't read major.minor from version {original_version!r}")
+        version = f"{int(parts[0])}.{int(parts[1])}.{int(build)}"
+        # The app and its extensions must keep matching versions.
+        app_dir = info_name[: -len("Info.plist")]
+        bundle_plists = {info_name} | {
+            n for n in names
+            if re.fullmatch(re.escape(app_dir) + r"(PlugIns|Extensions)/[^/]+\.appex/Info\.plist", n)
+        }
+
+        def patched(name):
+            raw = zin.read(name)
+            plist = plistlib.loads(raw)
+            plist["CFBundleShortVersionString"] = version
+            plist["CFBundleVersion"] = build
+            fmt = plistlib.FMT_BINARY if raw.startswith(b"bplist") else plistlib.FMT_XML
+            return plistlib.dumps(plist, fmt=fmt)
+
         with zipfile.ZipFile(ipa_out, "w", zipfile.ZIP_DEFLATED) as zout:
             for item in zin.infolist():
-                data = plistlib.dumps(info, fmt=fmt) if item.filename == info_name else zin.read(item)
+                data = patched(item.filename) if item.filename in bundle_plists else zin.read(item)
                 # Reusing the ZipInfo keeps file modes (the app binary must stay executable).
                 zout.writestr(item, data, compress_type=item.compress_type)
+        info["CFBundleShortVersionString"] = version
+        info["CFBundleVersion"] = build
+        print(f"Version {original_version} -> {version} (build {build}), "
+              f"{len(bundle_plists)} bundle(s) updated")
 
     sha = hashlib.sha256()
     with open(ipa_out, "rb") as f:
