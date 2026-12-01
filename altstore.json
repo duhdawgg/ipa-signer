@@ -19,6 +19,16 @@
       "category": "games",
       "versions": [
         {
+          "version": "2.0.49",
+          "buildVersion": "49",
+          "date": "2026-12-01",
+          "localizedDescription": "Build 49. Unsigned IPA from 00fff7d. Sideload with SideStore, AltStore or Sideloadly. ",
+          "downloadURL": "https://github.com/duhdawgg/ipa-signer/releases/download/manic-builds/ManicEmu-QoL-build-49.ipa",
+          "size": 108562997,
+          "sha256": "2be4c574c5d6a6dd5dfc46cbb4b8dcc357835a5e202f0e3e66e6a53a868bcea1",
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "2.0.47",
           "buildVersion": "47",
           "date": "2026-12-01",
