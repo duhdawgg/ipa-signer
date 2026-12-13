@@ -19,6 +19,16 @@
       "category": "games",
       "versions": [
         {
+          "version": "2.0.157",
+          "buildVersion": "157",
+          "date": "2026-12-13",
+          "localizedDescription": "Build 157. Unsigned IPA from 711f100. Sideload with SideStore, AltStore or Sideloadly. ",
+          "downloadURL": "https://github.com/duhdawgg/ipa-signer/releases/download/manic-builds/ManicEmu-QoL-build-157.ipa",
+          "size": 77549841,
+          "sha256": "0fc224438f10836f6c629d7dcb8fe7f1ad6281004bc436ff08b928c910850596",
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "2.0.152",
           "buildVersion": "152",
           "date": "2026-12-13",
@@ -56,16 +66,6 @@
           "downloadURL": "https://github.com/duhdawgg/ipa-signer/releases/download/manic-builds/ManicEmu-QoL-build-122.ipa",
           "size": 108115061,
           "sha256": "c5ce0464032e52782b866b757de0223b7dd1c8982415f66c8ca762e47cf9a304",
-          "minOSVersion": "15.0"
-        },
-        {
-          "version": "2.0.114",
-          "buildVersion": "114",
-          "date": "2026-12-11",
-          "localizedDescription": "Build 114. Unsigned IPA from 8d3506e. Sideload with SideStore, AltStore or Sideloadly. ",
-          "downloadURL": "https://github.com/duhdawgg/ipa-signer/releases/download/manic-builds/ManicEmu-QoL-build-114.ipa",
-          "size": 108106487,
-          "sha256": "13b22a8727ba0b7bbabe6c4d9563bbb1fe906a4990f4a42efa8a420515ad2360",
           "minOSVersion": "15.0"
         }
       ],
