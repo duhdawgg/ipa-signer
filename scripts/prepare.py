@@ -58,6 +58,16 @@ def warn(msg):
     print(f"::warning::{msg}", flush=True)
 
 
+def one_line(text):
+    # Text from an IPA goes into the log; a line starting with "::" would be a command to GitHub Actions.
+    return " ".join(str(text).split())
+
+
+def short(udid):
+    # This repo is public, so its logs are too. A device ID identifies one iPhone.
+    return "..." + udid[-4:]
+
+
 def fail(msg):
     print(f"::error::{msg}", flush=True)
     sys.exit(1)
@@ -208,9 +218,11 @@ def team_id_from_cert(cert_pem):
 def parse_udids(text):
     udids = [u.strip() for u in re.split(r"[\s,;]+", text or "") if u.strip()]
     for u in udids:
+        # GitHub hides the secret as a whole, not each ID in a list of several.
+        print(f"::add-mask::{u}", flush=True)
         # iPhone XS and later: 8 hex, dash, 16 hex. Older: 40 hex.
         if not re.fullmatch(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9A-Fa-f]{40}", u):
-            fail(f"DEVICE_UDID has something that isn't a UDID: '{u}'. "
+            fail(f"DEVICE_UDID has something that isn't a UDID (it ends in {short(u)}). "
                  "It should look like 00008150-001A2B3C4D5E6F70.")
     return udids
 
@@ -222,9 +234,9 @@ def register_devices(asc, udids):
         if udid.upper() in known:
             d = known[udid.upper()]
             if d["attributes"].get("status") != "ENABLED":
-                warn(f"iPhone {udid} is registered but disabled on your developer account; enable it there.")
+                warn(f"iPhone {short(udid)} is registered but disabled on your developer account; enable it there.")
             continue
-        log(f"Registering iPhone {udid}")
+        log(f"Registering iPhone {short(udid)}")
         res = asc.call("POST", "/v1/devices", {"data": {"type": "devices", "attributes": {
             "name": f"iPhone {n}" if len(udids) > 1 else "My iPhone",
             "udid": udid, "platform": "IOS"}}})
@@ -342,8 +354,8 @@ def main():
 
     bundles = read_bundles(ipa)
     main_info = bundles[0][1]
-    old_main = main_info.get("CFBundleIdentifier", "")
-    app_name = main_info.get("CFBundleDisplayName") or main_info.get("CFBundleName") or "App"
+    old_main = one_line(main_info.get("CFBundleIdentifier", ""))
+    app_name = one_line(main_info.get("CFBundleDisplayName") or main_info.get("CFBundleName") or "App")
     log(f"App: {app_name} ({old_main}), {len(bundles) - 1} extension(s)")
 
     asc = ASC(os.environ["ASC_KEY_ID"].strip(), os.environ["ASC_ISSUER_ID"].strip(), p8)
@@ -363,12 +375,14 @@ def main():
     os.makedirs(os.path.join(out_dir, "profiles"), exist_ok=True)
     by_hand = []
     for i, (path, info) in enumerate(bundles):
-        old_id = info.get("CFBundleIdentifier", "")
+        old_id = one_line(info.get("CFBundleIdentifier", ""))
         # Same rule zsign uses when it renames extensions: replace the old main ID inside it.
         new_id = new_main if i == 0 else old_id.replace(old_main, new_main)
         if i and new_id == old_id:
             new_id = f"{new_main}.{old_id.rsplit('.', 1)[-1]}"
             warn(f"Extension {old_id} doesn't start with the app's ID; zsign may not rename it.")
+        if not re.fullmatch(r"[A-Za-z0-9.\-]+", new_id) or ".." in new_id:
+            fail(f"'{new_id}' isn't a valid bundle ID (letters, numbers, dots and dashes only).")
         bundle = ensure_bundle_id(asc, new_id, app_name if i == 0 else path.rsplit("/", 1)[-1])
         if i == 0:
             by_hand += ensure_capabilities(asc, bundle, MAIN_APP_CAPABILITIES)
